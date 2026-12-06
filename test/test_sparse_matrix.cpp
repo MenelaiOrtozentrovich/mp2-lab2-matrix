@@ -240,3 +240,199 @@ TEST(SparseMatrixCoo, can_read_matrix) {
 
 	EXPECT_EQ(expected, sm);
 }
+
+//operator()
+TEST(SparseMatrixCoo, operator_call_finds_first_element)
+{
+	SparseMatrixCoo<int> sm(3, 3);
+	sm.set_element(0, 0, 5);
+	EXPECT_EQ(5, sm(0, 0));   // lo == 0, совпадение с первым элементом
+}
+
+TEST(SparseMatrixCoo, operator_call_finds_last_element)
+{
+	SparseMatrixCoo<int> sm(3, 3);
+	sm.set_element(0, 0, 1);
+	sm.set_element(2, 2, 9);
+	EXPECT_EQ(9, sm(2, 2));   // lo == data.size() - 1
+}
+
+TEST(SparseMatrixCoo, operator_call_on_empty_matrix)
+{
+	SparseMatrixCoo<int> sm(3, 3);
+	EXPECT_EQ(0, sm(0, 0));   // lo == hi == 0, граница
+	EXPECT_EQ(0, sm(2, 2));
+}
+
+TEST(SparseMatrixCoo, operator_call_returns_zero_when_position_between_entries)
+{
+	SparseMatrixCoo<int> sm(3, 3);
+	sm.set_element(0, 0, 1);
+	sm.set_element(0, 2, 3);   // (0,1) отсутствует между двумя элементами одной строки
+	EXPECT_EQ(0, sm(0, 1));
+}
+
+TEST(SparseMatrixCoo, operator_call_returns_zero_when_position_after_all_entries)
+{
+	SparseMatrixCoo<int> sm(3, 3);
+	sm.set_element(0, 0, 1);
+	EXPECT_EQ(0, sm(2, 2));   // lo == data.size()
+}
+
+TEST(SparseMatrixCoo, operator_call_returns_zero_when_position_before_all_entries)
+{
+	SparseMatrixCoo<int> sm(3, 3);
+	sm.set_element(1, 1, 1);
+	EXPECT_EQ(0, sm(0, 0));   // lo == 0, но ключ не совпадает
+}
+
+TEST(SparseMatrixCoo, operator_call_negative_indices_return_zero)
+{
+	SparseMatrixCoo<int> sm(3, 3);
+	sm.set_element(0, 0, 1);
+	EXPECT_EQ(0, sm(-1, 0));
+	EXPECT_EQ(0, sm(0, -1));
+	EXPECT_EQ(0, sm(-1, -1));
+}
+
+//set_element
+TEST(SparseMatrixCoo, set_element_to_zero_removes_entry)
+{
+	SparseMatrixCoo<int> sm(3, 3);
+	sm.set_element(1, 1, 5);
+	EXPECT_EQ(static_cast<size_t>(1), sm.values());
+	sm.set_element(1, 1, 0);
+	EXPECT_EQ(static_cast<size_t>(0), sm.values());
+	EXPECT_EQ(0, sm(1, 1));
+}
+
+TEST(SparseMatrixCoo, set_element_zero_on_empty_does_nothing)
+{
+	SparseMatrixCoo<int> sm(3, 3);
+	sm.set_element(1, 1, 0);   // явный ноль в пустую матрицу
+	EXPECT_EQ(static_cast<size_t>(0), sm.values());
+}
+
+TEST(SparseMatrixCoo, set_element_keeps_sorted_order)
+{
+	SparseMatrixCoo<int> sm(3, 3);
+	sm.set_element(2, 2, 3);
+	sm.set_element(0, 0, 1);
+	sm.set_element(1, 1, 2);
+	sm.set_element(0, 2, 4);
+	EXPECT_EQ(1, sm(0, 0));
+	EXPECT_EQ(4, sm(0, 2));
+	EXPECT_EQ(2, sm(1, 1));
+	EXPECT_EQ(3, sm(2, 2));
+	EXPECT_EQ(static_cast<size_t>(4), sm.values());
+}
+
+TEST(SparseMatrixCoo, set_element_same_position_many_times)
+{
+	SparseMatrixCoo<int> sm(3, 3);
+	for (int i = 1; i <= 100; ++i)
+		sm.set_element(1, 1, i);
+	EXPECT_EQ(100, sm(1, 1));
+	EXPECT_EQ(static_cast<size_t>(1), sm.values());
+}
+
+//operator+
+TEST(SparseMatrixCoo, add_disjoint_matrices_merges_all)
+{
+	SparseMatrixCoo<int> a(3, 3), b(3, 3);
+	a.set_element(0, 0, 1);
+	a.set_element(2, 2, 3);
+	b.set_element(0, 2, 2);
+	b.set_element(2, 0, 4);
+	auto c = a + b;
+	EXPECT_EQ(static_cast<size_t>(4), c.values());
+	EXPECT_EQ(1, c(0, 0));
+	EXPECT_EQ(2, c(0, 2));
+	EXPECT_EQ(4, c(2, 0));
+	EXPECT_EQ(3, c(2, 2));
+}
+
+TEST(SparseMatrixCoo, add_cancelling_entries_produces_no_zero)
+{
+	SparseMatrixCoo<int> a(3, 3), b(3, 3);
+	a.set_element(1, 1, 5);
+	b.set_element(1, 1, -5);
+	auto c = a + b;
+	EXPECT_EQ(static_cast<size_t>(0), c.values());  // 5 + (-5) = 0, не должно остаться
+	EXPECT_EQ(0, c(1, 1));
+}
+
+TEST(SparseMatrixCoo, add_with_empty_matrix_returns_copy)
+{
+	SparseMatrixCoo<int> a(3, 3), b(3, 3);
+	a.set_element(0, 0, 7);
+	a.set_element(2, 2, 9);
+	auto c = a + b;
+	EXPECT_EQ(a, c);
+	EXPECT_EQ(static_cast<size_t>(2), c.values());
+}
+
+TEST(SparseMatrixCoo, add_two_empty_matrices)
+{
+	SparseMatrixCoo<int> a(3, 3), b(3, 3);
+	auto c = a + b;
+	EXPECT_EQ(static_cast<size_t>(0), c.values());
+	EXPECT_EQ(0, c(1, 1));
+}
+
+TEST(SparseMatrixCoo, add_result_keeps_sorted_invariant)
+{
+	SparseMatrixCoo<int> a(3, 3), b(3, 3);
+	a.set_element(2, 2, 1);
+	a.set_element(0, 0, 2);
+	b.set_element(1, 1, 3);
+	b.set_element(0, 2, 4);
+	auto c = a + b;
+	std::stringstream sstr;
+	sstr << c;
+	std::string expected =
+		"2 0 4 \n0 3 0 \n0 0 1 \n";
+	EXPECT_EQ(expected, sstr.str());
+}
+
+TEST(SparseMatrixCoo, add_throws_on_dimension_mismatch)
+{
+	SparseMatrixCoo<int> a(3, 3), b(3, 4);
+	ASSERT_ANY_THROW(a + b);
+}
+
+TEST(SparseMatrixCoo, add_throws_on_row_mismatch)
+{
+	SparseMatrixCoo<int> a(3, 3), b(4, 3);
+	ASSERT_ANY_THROW(a + b);
+}
+
+TEST(SparseMatrixCoo, add_is_commutative)
+{
+	SparseMatrixCoo<int> a(3, 3), b(3, 3);
+	a.set_element(0, 0, 1); a.set_element(1, 2, 2);
+	b.set_element(0, 0, 10); b.set_element(2, 1, 20);
+	EXPECT_EQ(a + b, b + a);
+}
+
+//сравнение
+TEST(SparseMatrixCoo, equals_ignores_different_dimensions_with_same_entries)
+{
+	SparseMatrixCoo<int> a(3, 3), b(3, 4);
+	// разные размеры, оба пустые — должны быть не равны
+	EXPECT_NE(a, b);
+}
+
+TEST(SparseMatrixCoo, equals_on_empty_matrices)
+{
+	SparseMatrixCoo<int> a(3, 3), b(3, 3);
+	EXPECT_EQ(a, b);
+}
+
+TEST(SparseMatrixCoo, equals_after_set_and_reset)
+{
+	SparseMatrixCoo<int> a(3, 3), b(3, 3);
+	a.set_element(1, 1, 5);
+	a.set_element(1, 1, 0); //пустая
+	EXPECT_EQ(a, b);
+}

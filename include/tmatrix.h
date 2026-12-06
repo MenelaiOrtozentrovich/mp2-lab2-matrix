@@ -233,16 +233,16 @@ class TDynamicMatrix : private TDynamicVector<TDynamicVector<T>>
 {
 	using TDynamicVector<TDynamicVector<T>>::pMem;
 	using TDynamicVector<TDynamicVector<T>>::sz;
-	//static size_t cor_size(int sz) {
-	//	if (sz <= 0)
-	//		throw std::out_of_range("Matrix size should be greater than zero");
-	//	else if (sz > MAX_MATRIX_SIZE)
-	//		throw std::out_of_range("Matrix size should be less than ten hundred");
-	//	else
-	//		return static_cast<size_t>(sz);
-	//}
+	static size_t cor_size(int sz) {
+		if (sz <= 0)
+			throw std::out_of_range("Matrix size should be greater than zero");
+		else if (sz > MAX_MATRIX_SIZE)
+			throw std::out_of_range("Matrix size should be less than ten hundred");
+		else
+			return static_cast<size_t>(sz);
+	}
 public:
-	TDynamicMatrix(int s = 1) : TDynamicVector<TDynamicVector<T>>(s, TDynamicVector<T>(s))
+	TDynamicMatrix(int s = 1) : TDynamicVector<TDynamicVector<T>>(cor_size(s), TDynamicVector<T>(cor_size(s)))
 	{
 		if (sz > MAX_MATRIX_SIZE)
 			throw std::out_of_range("Matrix size should be less than ten thousand");
@@ -446,16 +446,27 @@ public:
 	* в каком-то новом стандарте это разрешено(?)
 	*/
 	T operator()(int r, int c) const {
-		size_t val = data.size();
-		for (size_t i = 0; i < val; i++) {
-			if (rowInd[i] == static_cast<size_t>(r)) {
-				for (size_t j = i; (j < val && rowInd[j] == static_cast<size_t>(r)); j++) {
-					if (colInd[j] == static_cast<size_t>(c))
-						return data[j];
-				}
-				return T(0);
-			}
+		if (r < 0 || c < 0)
+			return T(0);
+
+		const size_t rr = static_cast<size_t>(r);
+		const size_t cc = static_cast<size_t>(c);
+		size_t lo = 0, hi = data.size();
+		//бинпоиск
+		while (lo < hi) {
+			size_t mid = lo + (hi - lo) / 2;
+			bool less =
+				rowInd[mid] < rr ||
+				(rowInd[mid] == rr && colInd[mid] < cc);
+			if (less)
+				lo = mid + 1;
+			else
+				hi = mid;
 		}
+
+		if (lo < data.size() && rowInd[lo] == rr && colInd[lo] == cc)
+			return data[lo];
+
 		return T(0);
 	}
 	//пришлось возвращать по значению, потому что может вернуться временный объект T(0);
@@ -499,16 +510,52 @@ public:
 	SparseMatrixCoo operator+(const SparseMatrixCoo& sm) const {
 		if (row != sm.row || col != sm.col)
 			throw std::invalid_argument("Size mismatch during addition");
+		SparseMatrixCoo<T> res(static_cast<int>(row), static_cast<int>(col));
+		size_t i = 0;
+		size_t j = 0;
+		const size_t n1 = data.size();
+		const size_t n2 = sm.data.size();
+		//слияние
+		while (i < n1 && j < n2) {
+			//сначала сравнение по row, потом по col
+			if (rowInd[i] < sm.rowInd[j] ||
+				(rowInd[i] == sm.rowInd[j] && colInd[i] < sm.colInd[j])) {
+				res.data.push_back(data[i]);
+				res.rowInd.push_back(rowInd[i]);
+				res.colInd.push_back(colInd[i]);
+				++i;
+			}
+			else if (rowInd[i] > sm.rowInd[j] ||
+				(rowInd[i] == sm.rowInd[j] && colInd[i] > sm.colInd[j])) {
+				res.data.push_back(sm.data[j]);
+				res.rowInd.push_back(sm.rowInd[j]);
+				res.colInd.push_back(sm.colInd[j]);
+				++j;
+			}
+			else {
+				T sum = data[i] + sm.data[j];
+				if (sum != T(0)) {
+					res.data.push_back(sum);
+					res.rowInd.push_back(rowInd[i]);
+					res.colInd.push_back(colInd[i]);
+				}
+				++i;
+				++j;
+			}
+		}
 
-		TDynamicMatrix<T> tmp1(static_cast<size_t>(std::max(row, col)));
-		for (size_t i = 0; i < data.size(); i++) {
-			tmp1[rowInd[i]][colInd[i]] = data[i];
+		for (; i < n1; ++i) {
+			res.data.push_back(data[i]);
+			res.rowInd.push_back(rowInd[i]);
+			res.colInd.push_back(colInd[i]);
 		}
-		TDynamicMatrix<T> tmp2(static_cast<size_t>(std::max(row, col)));
-		for (size_t i = 0; i < sm.data.size(); i++) {
-			tmp2[sm.rowInd[i]][sm.colInd[i]] = sm.data[i];
+
+		for (; j < n2; ++j) {
+			res.data.push_back(sm.data[j]);
+			res.rowInd.push_back(sm.rowInd[j]);
+			res.colInd.push_back(sm.colInd[j]);
 		}
-		return SparseMatrixCoo<T>(tmp1 + tmp2, static_cast<int>(row), static_cast<int>(col));
+		return res;
 	}
 	friend std::ostream& operator<<(std::ostream& ostr, const SparseMatrixCoo& sm) {
 		size_t k = 0;
